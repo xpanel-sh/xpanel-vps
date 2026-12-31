@@ -29,6 +29,8 @@ class HostBrokerActionPolicy
             'ssl-inspect' => $this->certificateInspection($instance, $arguments),
             'site-diagnose' => $this->diagnostic($instance, $arguments),
             'database-create', 'database-password', 'database-remove', 'database-remote-create', 'database-remote-remove' => $this->database($instance, $arguments),
+            'database-export' => $this->databaseExport($instance, $arguments),
+            'database-export-remove' => $this->databaseExportRemove($arguments),
             'database-remote-sync' => $this->noArguments($arguments, 'La sincronización de acceso remoto'),
             'database-engine-status' => $this->databaseEngineStatus($arguments),
             'php-profile-remove' => $this->phpProfileRemove($instance, $arguments),
@@ -470,6 +472,21 @@ class HostBrokerActionPolicy
     }
 
     /** @param array<int, string> $arguments */
+    private function databaseExport(HostInstance $instance, array $arguments): void
+    {
+        if (count($arguments) !== 4 || ! preg_match('/^[a-f0-9]{32}$/', $arguments[3] ?? '')) {
+            throw new RuntimeException('Identificador de exportación inválido.');
+        }
+        $this->database($instance, array_slice($arguments, 0, 3));
+    }
+
+    private function databaseExportRemove(array $arguments): void
+    {
+        if (count($arguments) !== 1 || ! preg_match('/^[a-f0-9]{32}$/', $arguments[0] ?? '')) {
+            throw new RuntimeException('Identificador de exportación inválido.');
+        }
+    }
+
     private function database(HostInstance $instance, array $arguments): void
     {
         $prefix = 'xp_'.substr(str_replace('-', '', $instance->uuid), 0, 6).'_';

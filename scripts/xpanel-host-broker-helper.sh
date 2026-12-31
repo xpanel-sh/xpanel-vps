@@ -48,7 +48,7 @@ shift 5
 id "$PANEL_USER" >/dev/null 2>&1 || fail "panel user unavailable"
 
 case "$ACTION" in
-  apply|remove|site-restart|site-diagnose|resource-snapshot|access-log-read|traffic-rate-set|ssl-issue|ssl-wildcard-issue|ssl-delete|ssl-inspect|database-create|database-password|database-remove|database-remote-create|database-remote-remove|database-remote-sync|database-engine-status|php-profile-remove|access-sync|access-remove|access-stage-prepare|ownership-fix|ownership-sync-path|ownership-sync-tree|file-permissions-set|mail-sync|mail-outbound-sync|mail-ssl-issue|codex-auth-start|codex-auth-status|codex-auth-logout|codex-install-start|codex-install-status|codex-job-start|codex-job-status) ;;
+  apply|remove|site-restart|site-diagnose|resource-snapshot|access-log-read|traffic-rate-set|ssl-issue|ssl-wildcard-issue|ssl-delete|ssl-inspect|database-create|database-password|database-remove|database-export|database-export-remove|database-remote-create|database-remote-remove|database-remote-sync|database-engine-status|php-profile-remove|access-sync|access-remove|access-stage-prepare|ownership-fix|ownership-sync-path|ownership-sync-tree|file-permissions-set|mail-sync|mail-outbound-sync|mail-ssl-issue|codex-auth-start|codex-auth-status|codex-auth-logout|codex-install-start|codex-install-status|codex-job-start|codex-job-status) ;;
   *) fail "action is not brokered" ;;
 esac
 
@@ -183,13 +183,19 @@ elif [[ "$ACTION" == codex-job-start ]]; then
   [[ "$3" == new || "$3" =~ ^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$ ]] || fail "invalid Codex thread ID"
 elif [[ "$ACTION" == codex-job-status ]]; then
   [[ $# -eq 1 && "$1" =~ ^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$ ]] || fail "invalid Codex job ID"
+elif [[ "$ACTION" == database-export-remove ]]; then
+  [[ $# -eq 1 && "$1" =~ ^[a-f0-9]{32}$ ]] || fail "invalid export token"
 else
-  if [[ "$ACTION" == database-remote-create || "$ACTION" == database-remote-remove ]]; then [[ $# -eq 4 ]] || fail "invalid remote database argument count"; else [[ $# -eq 3 ]] || fail "invalid database argument count"; fi
+  if [[ "$ACTION" == database-remote-create || "$ACTION" == database-remote-remove || "$ACTION" == database-export ]]; then [[ $# -eq 4 ]] || fail "invalid database argument count"; else [[ $# -eq 3 ]] || fail "invalid database argument count"; fi
   DB_PREFIX="xp_${INSTANCE_HEX:0:6}_"
   [[ "$1" =~ ^(mariadb|postgresql|mongodb)$ ]] || fail "invalid database engine"
   [[ "$2" =~ ^[a-z0-9_]{1,64}$ && "$2" == "$DB_PREFIX"* ]] || fail "database escaped the instance"
   [[ "$3" =~ ^[a-z0-9_]{1,32}$ && "$3" == "$DB_PREFIX"* ]] || fail "database user escaped the instance"
-  if [[ $# -eq 4 ]]; then [[ "$4" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || fail "invalid remote address"; fi
+  if [[ "$ACTION" == database-export ]]; then
+    [[ "$4" =~ ^[a-f0-9]{32}$ ]] || fail "invalid export token"
+  elif [[ $# -eq 4 ]]; then
+    [[ "$4" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || fail "invalid remote address"
+  fi
 fi
 
 if [[ "$ACTION" == "access-stage-prepare" ]]; then

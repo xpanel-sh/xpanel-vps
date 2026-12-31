@@ -14,6 +14,9 @@ class HostBroker
     public function execute(array $payload, string $signature): string
     {
         $payload = $this->validatedPayload($payload);
+        if ($payload['action'] === 'database-export') {
+            set_time_limit(0);
+        }
         $instance = HostInstance::with('tenant')->where('uuid', $payload['instance_id'])->firstOrFail();
         $canonical = json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
         if (! hash_equals(hash_hmac('sha256', $canonical, (string) $instance->broker_secret), strtolower($signature))) {

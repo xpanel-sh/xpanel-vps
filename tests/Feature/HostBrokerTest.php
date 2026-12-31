@@ -130,6 +130,26 @@ class HostBrokerTest extends TestCase
         $this->assertSame(0, HostBrokerOperation::count());
     }
 
+    public function test_database_export_is_limited_to_a_registered_instance_database(): void
+    {
+        [$instance, $secret] = $this->instanceWithSite();
+        $database = 'xp_'.substr(str_replace('-', '', $instance->uuid), 0, 6).'_blog';
+        (new PDO('sqlite:'.$instance->database_path))->prepare('INSERT INTO site_databases (name, username) VALUES (?, ?)')
+            ->execute([$database, $database]);
+        $token = str_repeat('a', 32);
+
+        $allowed = $this->payload($instance, 'database-export', ['mariadb', $database, $database, $token]);
+        $this->postJson(route('api.host-broker'), $allowed, ['X-XPanel-Signature' => $this->signature($allowed, $secret)])
+            ->assertOk()->assertJsonPath('output', 'authorized-staged');
+
+        $foreign = $this->payload($instance, 'database-export', ['mariadb', 'xp_012345_other', 'xp_012345_other', $token]);
+        $this->postJson(route('api.host-broker'), $foreign, ['X-XPanel-Signature' => $this->signature($foreign, $secret)])
+            ->assertStatus(422);
+        $invalidToken = $this->payload($instance, 'database-export-remove', ['../other']);
+        $this->postJson(route('api.host-broker'), $invalidToken, ['X-XPanel-Signature' => $this->signature($invalidToken, $secret)])
+            ->assertStatus(422);
+    }
+
     public function test_ssh_access_sync_is_limited_to_a_site_owned_by_the_instance(): void
     {
         [$instance, $secret] = $this->instanceWithSite();
