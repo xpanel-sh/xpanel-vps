@@ -5,7 +5,7 @@ umask 077
 [[ "$(id -u)" == 0 ]] || { echo 'Database engine installer requires root.' >&2; exit 1; }
 action="${1:-}"
 engine="${2:-}"
-[[ "$action" == status || "$engine" =~ ^(mariadb|postgresql|mongodb|dbgate)$ ]] \
+[[ "$action" == status || "$engine" =~ ^(mariadb|postgresql|mongodb|adminer)$ ]] \
   || { echo 'Invalid database engine.' >&2; exit 1; }
 
 state_dir=/var/lib/xpanel-vps/database-engine-install

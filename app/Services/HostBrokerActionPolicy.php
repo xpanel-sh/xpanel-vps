@@ -30,7 +30,6 @@ class HostBrokerActionPolicy
             'site-diagnose' => $this->diagnostic($instance, $arguments),
             'database-create', 'database-password', 'database-remove', 'database-remote-create', 'database-remote-remove' => $this->database($instance, $arguments),
             'database-remote-sync' => $this->noArguments($arguments, 'La sincronización de acceso remoto'),
-            'dbgate-sync' => $this->noArguments($arguments, 'La sincronización de DbGate'),
             'database-engine-status' => $this->databaseEngineStatus($arguments),
             'php-profile-remove' => $this->phpProfileRemove($instance, $arguments),
             'panel-domain-set' => $this->panelDomain($instance, $arguments),
@@ -107,7 +106,7 @@ class HostBrokerActionPolicy
     /** @param array<int, string> $arguments */
     private function databaseEngineStatus(array $arguments): void
     {
-        if (count($arguments) !== 1 || ! in_array($arguments[0], ['mariadb', 'postgresql', 'mongodb', 'dbgate'], true)) {
+        if (count($arguments) !== 1 || ! in_array($arguments[0], ['mariadb', 'postgresql', 'mongodb', 'adminer'], true)) {
             throw new RuntimeException('Motor de base de datos solicitado no válido.');
         }
     }

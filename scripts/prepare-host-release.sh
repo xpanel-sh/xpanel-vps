@@ -50,6 +50,7 @@ if [[ ! -d "$target" ]]; then
   run_step php 'Dependencias PHP de Host' env COMPOSER_ALLOW_SUPERUSER=1 COMPOSER_MAX_PARALLEL_HTTP=4 "$php_bin" "$(command -v composer)" --working-dir="$staging" install --no-dev --optimize-autoloader --no-interaction --prefer-dist --no-progress
   run_step javascript 'Dependencias JavaScript de Host' npm --prefix "$staging" ci --ignore-scripts --no-audit --no-fund --maxsockets=4
   run_step build 'Compilación de Host' npm --prefix "$staging" run build
+  run_step adminer 'Administrador de bases de Host' bash "$staging/scripts/install-adminer.sh" "$staging"
   chown -R root:root "$staging"
   chmod -R a+rX,go-w "$staging"
   mv -- "$staging" "$target"

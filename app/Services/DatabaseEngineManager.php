@@ -10,7 +10,7 @@ class DatabaseEngineManager
         'mariadb' => ['label' => 'MariaDB', 'description' => 'Motor relacional predeterminado para todas las instancias.', 'port' => 3306],
         'postgresql' => ['label' => 'PostgreSQL', 'description' => 'Motor relacional opcional compartido por el nodo.', 'port' => 5432],
         'mongodb' => ['label' => 'MongoDB', 'description' => 'Motor documental NoSQL opcional compartido por el nodo.', 'port' => 27017],
-        'dbgate' => ['label' => 'DbGate', 'description' => 'Binario común; cada Host ejecuta una sesión aislada.', 'port' => null],
+        'adminer' => ['label' => 'Adminer', 'description' => 'Administrador visual compartido; cada Host conserva su propia sesión y bases.', 'port' => null],
     ];
 
     public function __construct(private readonly ServerCommandRunner $commands) {}
@@ -49,11 +49,6 @@ class DatabaseEngineManager
         if (($this->metadata($output)['state'] ?? '') !== 'queued') {
             throw new RuntimeException('No se pudo iniciar la instalación del motor.');
         }
-    }
-
-    public function setDbGateEnabled(bool $enabled): void
-    {
-        $this->commands->run(['sudo', '-n', '/opt/xpanel-vps/scripts/xpanel-instance-helper.sh', 'dbgate-set-enabled', $enabled ? 'true' : 'false'], timeout: 120);
     }
 
     /** @return array<string, string> */

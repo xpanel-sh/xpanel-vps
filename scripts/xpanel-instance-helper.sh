@@ -82,7 +82,7 @@ fi
 
 if [[ "${1:-}" == "database-engine-install-start" || "${1:-}" == "database-engine-install-status" ]]; then
     if [[ "$1" == "database-engine-install-start" ]]; then
-        [[ $# -eq 2 && "$2" =~ ^(mariadb|postgresql|mongodb|dbgate)$ ]] || fail "invalid database engine"
+        [[ $# -eq 2 && "$2" =~ ^(mariadb|postgresql|mongodb|adminer)$ ]] || fail "invalid database engine"
         exec bash "$(dirname "${BASH_SOURCE[0]}")/xpanel-database-engine-install.sh" start "$2"
     fi
     [[ $# -eq 1 ]] || fail "invalid database engine status request"
@@ -90,19 +90,27 @@ if [[ "${1:-}" == "database-engine-install-start" || "${1:-}" == "database-engin
 fi
 
 if [[ "${1:-}" == "database-engine-status" || "${1:-}" == "database-engine-install" ]]; then
-    [[ $# -eq 2 && "$2" =~ ^(mariadb|postgresql|mongodb|dbgate)$ ]] || fail "invalid database engine action"
+    [[ $# -eq 2 && "$2" =~ ^(mariadb|postgresql|mongodb|adminer)$ ]] || fail "invalid database engine action"
     release="$(readlink -f /opt/xpanel-host/current 2>/dev/null || true)"
     [[ "$release" =~ ^/opt/xpanel-host/releases/[A-Za-z0-9._-]+$ && -f "$release/scripts/xpanel-site-helper.sh" ]] || fail "Host release is unavailable"
+    if [[ "$2" == adminer ]]; then
+        if [[ "$1" == database-engine-install && ! -f "$release/scripts/install-adminer.sh" ]]; then
+            bash "$(dirname "${BASH_SOURCE[0]}")/prepare-host-release.sh" >/dev/null
+            release="$(readlink -f /opt/xpanel-host/current)"
+        fi
+        if [[ "$1" == database-engine-install ]]; then
+            [[ -f "$release/scripts/install-adminer.sh" ]] || fail "Host release does not support Adminer"
+            bash "$release/scripts/install-adminer.sh" "$release" >/dev/null
+        fi
+        if [[ -f "$release/resources/adminer/adminer.php" && ! -L "$release/resources/adminer/adminer.php" ]]; then
+            printf 'installed=true\nenabled=true\nversion=%s\n' "$(cat "$release/resources/adminer/version" 2>/dev/null || true)"
+        else
+            printf 'installed=false\nenabled=false\nversion=\n'
+        fi
+        exit 0
+    fi
     exec env XPANEL_MANAGEMENT_MODE=vps-control XPANEL_INSTANCE_ROOT=/opt/xpanel-vps \
         bash "$release/scripts/xpanel-site-helper.sh" "$1" "$2"
-fi
-
-if [[ "${1:-}" == "dbgate-set-enabled" ]]; then
-    [[ $# -eq 2 && "$2" =~ ^(true|false)$ ]] || fail "invalid DbGate state"
-    release="$(readlink -f /opt/xpanel-host/current 2>/dev/null || true)"
-    [[ "$release" =~ ^/opt/xpanel-host/releases/[A-Za-z0-9._-]+$ && -f "$release/scripts/xpanel-site-helper.sh" ]] || fail "Host release is unavailable"
-    exec env XPANEL_MANAGEMENT_MODE=vps-control XPANEL_INSTANCE_ROOT=/opt/xpanel-vps \
-        bash "$release/scripts/xpanel-site-helper.sh" dbgate-set-enabled "$2"
 fi
 
 if [[ "${1:-}" == "host-update-start" ]]; then
@@ -831,9 +839,6 @@ if [[ "$ACTION" == "restore-sync" ]]; then
     if [[ -f "$INSTANCE_ROOT/storage/app/databases/remote-hosts" ]]; then
         bash "$HOST_HELPER" database-remote-sync
     fi
-    if [[ -f "$INSTANCE_ROOT/storage/app/dbgate/runtime.env" ]]; then
-        bash "$HOST_HELPER" dbgate-sync
-    fi
     bash "$(dirname "${BASH_SOURCE[0]}")/xpanel-mail-reconcile.sh" sync
     bash "$(dirname "${BASH_SOURCE[0]}")/xpanel-mail-reconcile.sh" outbound-sync
     printf 'synchronized=%s\n' "$UUID"
@@ -1071,6 +1076,11 @@ install -d -m 0755 -o root -g root "$FPM_CONFIG_ROOT/apache" "$FPM_CONFIG_ROOT/a
 install -m 0644 -o root -g root "$STAGED_DIR/apache.conf" "$APACHE_CONFIG_TARGET"
 install -m 0644 -o root -g root "$STAGED_DIR/apache.service" "$APACHE_SERVICE_TARGET"
 install -m 0644 -o root -g root "$STAGED_DIR/nginx.conf" "$NGINX_TARGET"
+legacy_dbgate_unit="/etc/systemd/system/xpanel-dbgate-$UUID.service"
+if [[ -f "$RELEASE_PATH/resources/adminer/adminer.php" && -f "$legacy_dbgate_unit" && ! -L "$legacy_dbgate_unit" ]]; then
+    systemctl disable --now "xpanel-dbgate-$UUID.service" >/dev/null 2>&1 || true
+    rm -f -- "$legacy_dbgate_unit"
+fi
 install -d -m 0755 /etc/nginx/snippets
 touch "$TLS_SNIPPET"
 chown root:root "$TLS_SNIPPET"
