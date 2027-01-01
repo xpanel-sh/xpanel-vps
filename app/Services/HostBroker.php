@@ -14,7 +14,7 @@ class HostBroker
     public function execute(array $payload, string $signature): string
     {
         $payload = $this->validatedPayload($payload);
-        if (in_array($payload['action'], ['database-export', 'backup-create', 'git-deploy'], true)) {
+        if (in_array($payload['action'], ['database-export', 'backup-create', 'backup-restore', 'git-deploy'], true)) {
             set_time_limit(0);
         }
         $instance = HostInstance::with('tenant')->where('uuid', $payload['instance_id'])->firstOrFail();
@@ -134,7 +134,7 @@ class HostBroker
             if ($input === false || strlen((string) $input) > 131072) {
                 throw new RuntimeException('La entrada de la operación es inválida.');
             }
-            if ($payload['action'] === 'backup-create') {
+            if (in_array($payload['action'], ['backup-create', 'backup-restore'], true)) {
                 $this->validateBackupDatabases($instance, (string) $input);
             }
             if (! config('xpanel.native_hosting.apply_system_changes')) {
@@ -146,7 +146,7 @@ class HostBroker
                 'sudo', '-n', config('xpanel.host_instances.broker_helper'), 'execute',
                 $instance->uuid, $instance->system_user, $instance->release_path, $instance->instance_root,
                 $payload['action'],
-            ], $payload['arguments']), $input, in_array($payload['action'], ['backup-create', 'git-deploy'], true) ? 1800 : 600);
+            ], $payload['arguments']), $input, in_array($payload['action'], ['backup-create', 'backup-restore', 'git-deploy'], true) ? 1800 : 600);
             $this->policy->complete($instance, $payload['action'], $payload['arguments']);
             $operation->update(['status' => 'completed', 'output' => mb_substr($output, 0, 65535)]);
 

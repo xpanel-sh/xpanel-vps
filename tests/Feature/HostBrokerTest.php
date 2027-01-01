@@ -160,7 +160,7 @@ class HostBrokerTest extends TestCase
             'INSERT INTO sites (domain, web_server, type, php_version, document_root, system_user, public_path) VALUES (?, ?, ?, ?, ?, ?, ?)'
         )->execute(['blog.example.test', 'nginx', 'php', '8.3', $childRoot, $childUser, '']);
 
-        $arguments = ['blog.example.test', $childRoot, 'https://github.com/example/child.git', 'main', $childUser];
+        $arguments = ['blog.example.test', $childRoot, 'https://github.com/example/child.git', 'main', $childUser, 'private'];
         $allowed = $this->payload($instance, 'git-deploy', $arguments);
         $this->postJson(route('api.host-broker'), $allowed, ['X-XPanel-Signature' => $this->signature($allowed, $secret)])
             ->assertOk()->assertJsonPath('output', 'authorized-staged');
@@ -169,10 +169,14 @@ class HostBrokerTest extends TestCase
         $this->postJson(route('api.host-broker'), $remove, ['X-XPanel-Signature' => $this->signature($remove, $secret)])
             ->assertOk();
 
+        $key = $this->payload($instance, 'git-key-generate', ['blog.example.test', $childUser]);
+        $this->postJson(route('api.host-broker'), $key, ['X-XPanel-Signature' => $this->signature($key, $secret)])
+            ->assertOk();
+
         foreach ([
-            ['other.example.test', $childRoot, $arguments[2], 'main', $childUser],
-            ['blog.example.test', $childRoot, 'https://127.0.0.1/repo.git', 'main', $childUser],
-            ['blog.example.test', '/home/another/public_html/blog.example.test', $arguments[2], 'main', $childUser],
+            ['other.example.test', $childRoot, $arguments[2], 'main', $childUser, 'private'],
+            ['blog.example.test', $childRoot, 'https://127.0.0.1/repo.git', 'main', $childUser, 'private'],
+            ['blog.example.test', '/home/another/public_html/blog.example.test', $arguments[2], 'main', $childUser, 'private'],
         ] as $invalidArguments) {
             $invalid = $this->payload($instance, 'git-deploy', $invalidArguments);
             $this->postJson(route('api.host-broker'), $invalid, ['X-XPanel-Signature' => $this->signature($invalid, $secret)])
@@ -185,7 +189,7 @@ class HostBrokerTest extends TestCase
         [$instance, $secret] = $this->instanceWithSite();
         $root = '/home/'.$instance->system_user.'/public_html/example.test';
         $user = 'xps'.substr(str_replace('-', '', $instance->uuid), 0, 6).'1'.substr(hash('sha256', 'example.test'), 0, 8);
-        $arguments = ['example.test', $root, 'https://github.com/example/site.git', 'main', $user];
+        $arguments = ['example.test', $root, 'https://github.com/example/site.git', 'main', $user, 'public'];
         config()->set('xpanel.native_hosting.apply_system_changes', true);
         config()->set('xpanel.host_instances.broker_helper', '/opt/xpanel-vps/scripts/xpanel-host-broker-helper.sh');
         $commands = $this->mock(ServerCommandRunner::class);
@@ -226,6 +230,32 @@ class HostBrokerTest extends TestCase
         $invalidRoot = $this->payload($instance, 'backup-create', ['example.test', '/home/another/public_html/example.test', $arguments[2]]);
         $this->postJson(route('api.host-broker'), $invalidRoot, ['X-XPanel-Signature' => $this->signature($invalidRoot, $secret)])
             ->assertStatus(422);
+    }
+
+    public function test_instance_can_restore_and_delete_only_its_site_backup(): void
+    {
+        [$instance, $secret] = $this->instanceWithSite();
+        $root = '/home/'.$instance->system_user.'/public_html/example.test';
+        $user = 'xps'.substr(str_replace('-', '', $instance->uuid), 0, 6).'1'.substr(hash('sha256', 'example.test'), 0, 8);
+        $token = '01234567-89ab-4def-8abc-0123456789ab';
+
+        foreach ([
+            ['backup-restore', ['example.test', $root, $token, $user]],
+            ['backup-delete', ['example.test', $token]],
+        ] as [$action, $arguments]) {
+            $payload = $this->payload($instance, $action, $arguments);
+            $this->postJson(route('api.host-broker'), $payload, ['X-XPanel-Signature' => $this->signature($payload, $secret)])
+                ->assertOk()->assertJsonPath('output', 'authorized-staged');
+        }
+
+        foreach ([
+            ['backup-restore', ['example.test', $root, $token, 'xpsforeign123456789']],
+            ['backup-delete', ['foreign.example.test', $token]],
+        ] as [$action, $arguments]) {
+            $payload = $this->payload($instance, $action, $arguments);
+            $this->postJson(route('api.host-broker'), $payload, ['X-XPanel-Signature' => $this->signature($payload, $secret)])
+                ->assertStatus(422);
+        }
     }
 
     public function test_ssh_access_sync_is_limited_to_a_site_owned_by_the_instance(): void

@@ -33,7 +33,8 @@ class HostBrokerActionPolicy
             'database-export-remove' => $this->databaseExportRemove($arguments),
             'database-remote-sync' => $this->noArguments($arguments, 'La sincronización de acceso remoto'),
             'backup-create' => $this->backupCreate($instance, $arguments),
-            'git-deploy', 'git-remove' => $this->git($instance, $arguments, $action),
+            'backup-restore', 'backup-delete' => $this->backupExisting($instance, $arguments, $action),
+            'git-deploy', 'git-remove', 'git-key-public', 'git-key-generate' => $this->git($instance, $arguments, $action),
             'database-engine-status' => $this->databaseEngineStatus($arguments),
             'php-profile-remove' => $this->phpProfileRemove($instance, $arguments),
             'panel-domain-set' => $this->panelDomain($instance, $arguments),
@@ -102,7 +103,12 @@ class HostBrokerActionPolicy
     /** @param array<int, string> $arguments */
     private function git(HostInstance $instance, array $arguments, string $action): void
     {
-        if (count($arguments) !== ($action === 'git-deploy' ? 5 : 1)) {
+        $expected = match ($action) {
+            'git-deploy' => 6,
+            'git-key-public', 'git-key-generate' => 2,
+            default => 1,
+        };
+        if (count($arguments) !== $expected) {
             throw new RuntimeException('Argumentos de Git inválidos.');
         }
         $domain = $arguments[0];
@@ -115,11 +121,20 @@ class HostBrokerActionPolicy
             return;
         }
 
-        [, $root, $url, $branch, $user] = $arguments;
         $prefix = 'xps'.substr(str_replace('-', '', $instance->uuid), 0, 6);
+        if ($action === 'git-key-public' || $action === 'git-key-generate') {
+            if ($arguments[1] !== $site['system_user'] || ! preg_match('/^'.preg_quote($prefix, '/').'[a-z0-9]{9,20}$/', $arguments[1])) {
+                throw new RuntimeException('La llave Git no pertenece al sitio de la instancia.');
+            }
+
+            return;
+        }
+
+        [, $root, $url, $branch, $user, $accessMode] = $arguments;
         if ($root !== $site['document_root'] || $user !== $site['system_user']
             || ! preg_match('/^'.preg_quote($prefix, '/').'[a-z0-9]{9,20}$/', $user)
-            || ! preg_match('#^https://(?:github\.com|gitlab\.com|bitbucket\.org)/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:\.git)?$#', $url)
+            || ! preg_match('#^https://(?:github\.com|gitlab\.com|bitbucket\.org)/[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+){1,5}(?:\.git)?$#', $url)
+            || ! in_array($accessMode, ['public', 'private'], true)
             || ! preg_match('#^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$#', $branch)
             || str_contains($branch, '..') || str_ends_with($branch, '/') || str_contains($branch, '@{')) {
             throw new RuntimeException('El despliegue Git no coincide con el sitio de la instancia.');
@@ -140,6 +155,24 @@ class HostBrokerActionPolicy
             throw new RuntimeException('El backup no pertenece a un sitio de la instancia.');
         }
         $this->assertDomainIsNotOwnedByAnotherInstance($instance, $domain);
+    }
+
+    /** @param array<int, string> $arguments */
+    private function backupExisting(HostInstance $instance, array $arguments, string $action): void
+    {
+        if (count($arguments) !== ($action === 'backup-restore' ? 4 : 2)) {
+            throw new RuntimeException('Argumentos de restauración inválidos.');
+        }
+        [$domain, $root, $token] = $action === 'backup-restore'
+            ? $arguments
+            : [$arguments[0], '/home/'.$instance->system_user.'/public_html/'.$arguments[0], $arguments[1]];
+        $this->backupCreate($instance, [$domain, $root, $token]);
+        if ($action === 'backup-restore') {
+            $site = $this->row($instance, 'site', $domain);
+            if ($arguments[3] !== $site['system_user']) {
+                throw new RuntimeException('El usuario de restauración no pertenece al sitio.');
+            }
+        }
     }
 
     /** @param array<int, string> $arguments */

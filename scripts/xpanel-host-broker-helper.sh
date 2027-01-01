@@ -48,7 +48,7 @@ shift 5
 id "$PANEL_USER" >/dev/null 2>&1 || fail "panel user unavailable"
 
 case "$ACTION" in
-  apply|remove|site-restart|site-diagnose|resource-snapshot|access-log-read|traffic-rate-set|ssl-issue|ssl-wildcard-issue|ssl-delete|ssl-inspect|database-create|database-password|database-remove|database-export|database-export-remove|database-remote-create|database-remote-remove|database-remote-sync|database-engine-status|backup-create|git-deploy|git-remove|php-profile-remove|access-sync|access-remove|access-stage-prepare|ownership-fix|ownership-sync-path|ownership-sync-tree|file-permissions-set|mail-sync|mail-outbound-sync|mail-ssl-issue|codex-auth-start|codex-auth-status|codex-auth-logout|codex-install-start|codex-install-status|codex-job-start|codex-job-status) ;;
+  apply|remove|site-restart|site-diagnose|resource-snapshot|access-log-read|traffic-rate-set|ssl-issue|ssl-wildcard-issue|ssl-delete|ssl-inspect|database-create|database-password|database-remove|database-export|database-export-remove|database-remote-create|database-remote-remove|database-remote-sync|database-engine-status|backup-create|backup-restore|backup-delete|git-deploy|git-remove|git-key-public|git-key-generate|php-profile-remove|access-sync|access-remove|access-stage-prepare|ownership-fix|ownership-sync-path|ownership-sync-tree|file-permissions-set|mail-sync|mail-outbound-sync|mail-ssl-issue|codex-auth-start|codex-auth-status|codex-auth-logout|codex-install-start|codex-install-status|codex-job-start|codex-job-status) ;;
   *) fail "action is not brokered" ;;
 esac
 
@@ -170,22 +170,34 @@ elif [[ "$ACTION" == "ownership-fix" || "$ACTION" == "ownership-sync-path" || "$
       [[ "$TARGET" != "$DOCUMENT_ROOT" && "$5" =~ ^[0-7]{3}$ ]] || fail "invalid file permission mode or root"
     fi
   fi
-elif [[ "$ACTION" == "backup-create" ]]; then
-  [[ $# -eq 3 ]] || fail "invalid backup argument count"
-  DOMAIN="$1"; DOCUMENT_ROOT="$2"; TOKEN="$3"
+elif [[ "$ACTION" == "backup-create" || "$ACTION" == "backup-restore" || "$ACTION" == "backup-delete" ]]; then
+  if [[ "$ACTION" == "backup-create" ]]; then [[ $# -eq 3 ]] || fail "invalid backup argument count"
+  elif [[ "$ACTION" == "backup-restore" ]]; then [[ $# -eq 4 ]] || fail "invalid restore argument count"
+  else [[ $# -eq 2 ]] || fail "invalid backup deletion argument count"; fi
+  DOMAIN="$1"; DOCUMENT_ROOT="${2:-}"; TOKEN="${3:-}"
+  if [[ "$ACTION" == "backup-delete" ]]; then DOCUMENT_ROOT="/home/$PANEL_USER/public_html/$DOMAIN"; TOKEN="$2"; fi
   [[ "$DOMAIN" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$ ]] || fail "invalid backup domain"
   [[ "$DOCUMENT_ROOT" == "/home/$PANEL_USER/public_html/$DOMAIN" && -d "$DOCUMENT_ROOT" && ! -L "$DOCUMENT_ROOT" ]] || fail "backup root escaped the account"
   [[ "$TOKEN" =~ ^[a-f0-9]{8}-[a-f0-9]{4}-[1-5][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$ ]] || fail "invalid backup token"
-elif [[ "$ACTION" == "git-deploy" || "$ACTION" == "git-remove" ]]; then
-  if [[ "$ACTION" == "git-deploy" ]]; then [[ $# -eq 5 ]] || fail "invalid Git argument count"; else [[ $# -eq 1 ]] || fail "invalid Git argument count"; fi
+  if [[ "$ACTION" == "backup-restore" ]]; then
+    [[ "$4" =~ ^xps${INSTANCE_HEX:0:6}[a-z0-9]{9,20}$ ]] || fail "restore user escaped the instance"
+  fi
+elif [[ "$ACTION" == "git-deploy" || "$ACTION" == "git-remove" || "$ACTION" == "git-key-public" || "$ACTION" == "git-key-generate" ]]; then
+  if [[ "$ACTION" == "git-deploy" ]]; then [[ $# -eq 6 ]] || fail "invalid Git argument count"
+  elif [[ "$ACTION" == "git-remove" ]]; then [[ $# -eq 1 ]] || fail "invalid Git argument count"
+  else [[ $# -eq 2 ]] || fail "invalid Git argument count"; fi
   DOMAIN="$1"
   [[ "$DOMAIN" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$ ]] || fail "invalid Git domain"
   if [[ "$ACTION" == "git-deploy" ]]; then
-    DOCUMENT_ROOT="$2"; REPOSITORY_URL="$3"; BRANCH="$4"; SITE_USER="$5"
+    DOCUMENT_ROOT="$2"; REPOSITORY_URL="$3"; BRANCH="$4"; SITE_USER="$5"; ACCESS_MODE="$6"
     [[ "$DOCUMENT_ROOT" == "/home/$PANEL_USER/public_html/$DOMAIN" && -d "$DOCUMENT_ROOT" && ! -L "$DOCUMENT_ROOT" ]] || fail "Git root escaped the account"
     [[ "$SITE_USER" =~ ^xps${INSTANCE_HEX:0:6}[a-z0-9]{9,20}$ ]] || fail "Git user escaped the instance"
-    [[ "$REPOSITORY_URL" =~ ^https://(github\.com|gitlab\.com|bitbucket\.org)/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(\.git)?$ ]] || fail "invalid Git repository"
+    [[ "$REPOSITORY_URL" =~ ^https://(github\.com|gitlab\.com|bitbucket\.org)/[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+){1,5}(\.git)?$ ]] || fail "invalid Git repository"
     [[ "$BRANCH" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$ && "$BRANCH" != *..* && "$BRANCH" != */ && "$BRANCH" != *'@{'* ]] || fail "invalid Git branch"
+    [[ "$ACCESS_MODE" == public || "$ACCESS_MODE" == private ]] || fail "invalid Git access mode"
+  elif [[ "$ACTION" == "git-key-public" || "$ACTION" == "git-key-generate" ]]; then
+    SITE_USER="$2"
+    [[ "$SITE_USER" =~ ^xps${INSTANCE_HEX:0:6}[a-z0-9]{9,20}$ ]] || fail "Git key user escaped the instance"
   fi
 elif [[ "$ACTION" == database-engine-status ]]; then
   [[ $# -eq 1 && "$1" =~ ^(mariadb|postgresql|mongodb|adminer)$ ]] || fail "invalid database engine"
