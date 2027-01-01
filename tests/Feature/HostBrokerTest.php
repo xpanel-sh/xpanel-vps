@@ -150,6 +150,84 @@ class HostBrokerTest extends TestCase
             ->assertStatus(422);
     }
 
+    public function test_git_deploy_is_scoped_to_registered_parent_and_subdomain_sites(): void
+    {
+        [$instance, $secret] = $this->instanceWithSite();
+        $prefix = 'xps'.substr(str_replace('-', '', $instance->uuid), 0, 6);
+        $childUser = $prefix.'2'.substr(hash('sha256', 'blog.example.test'), 0, 8);
+        $childRoot = '/home/'.$instance->system_user.'/public_html/blog.example.test';
+        (new PDO('sqlite:'.$instance->database_path))->prepare(
+            'INSERT INTO sites (domain, web_server, type, php_version, document_root, system_user, public_path) VALUES (?, ?, ?, ?, ?, ?, ?)'
+        )->execute(['blog.example.test', 'nginx', 'php', '8.3', $childRoot, $childUser, '']);
+
+        $arguments = ['blog.example.test', $childRoot, 'https://github.com/example/child.git', 'main', $childUser];
+        $allowed = $this->payload($instance, 'git-deploy', $arguments);
+        $this->postJson(route('api.host-broker'), $allowed, ['X-XPanel-Signature' => $this->signature($allowed, $secret)])
+            ->assertOk()->assertJsonPath('output', 'authorized-staged');
+
+        $remove = $this->payload($instance, 'git-remove', ['blog.example.test']);
+        $this->postJson(route('api.host-broker'), $remove, ['X-XPanel-Signature' => $this->signature($remove, $secret)])
+            ->assertOk();
+
+        foreach ([
+            ['other.example.test', $childRoot, $arguments[2], 'main', $childUser],
+            ['blog.example.test', $childRoot, 'https://127.0.0.1/repo.git', 'main', $childUser],
+            ['blog.example.test', '/home/another/public_html/blog.example.test', $arguments[2], 'main', $childUser],
+        ] as $invalidArguments) {
+            $invalid = $this->payload($instance, 'git-deploy', $invalidArguments);
+            $this->postJson(route('api.host-broker'), $invalid, ['X-XPanel-Signature' => $this->signature($invalid, $secret)])
+                ->assertStatus(422);
+        }
+    }
+
+    public function test_git_deploy_reaches_the_instance_helper_with_a_long_running_timeout(): void
+    {
+        [$instance, $secret] = $this->instanceWithSite();
+        $root = '/home/'.$instance->system_user.'/public_html/example.test';
+        $user = 'xps'.substr(str_replace('-', '', $instance->uuid), 0, 6).'1'.substr(hash('sha256', 'example.test'), 0, 8);
+        $arguments = ['example.test', $root, 'https://github.com/example/site.git', 'main', $user];
+        config()->set('xpanel.native_hosting.apply_system_changes', true);
+        config()->set('xpanel.host_instances.broker_helper', '/opt/xpanel-vps/scripts/xpanel-host-broker-helper.sh');
+        $commands = $this->mock(ServerCommandRunner::class);
+        $commands->shouldReceive('run')->once()->with([
+            'sudo', '-n', '/opt/xpanel-vps/scripts/xpanel-host-broker-helper.sh', 'inspect',
+            $instance->uuid, $instance->system_user, $instance->instance_root, 'site', 'example.test', '',
+        ], null, 15)->andReturn(json_encode(['document_root' => $root, 'system_user' => $user]));
+        $commands->shouldReceive('run')->once()->with([
+            'sudo', '-n', '/opt/xpanel-vps/scripts/xpanel-host-broker-helper.sh', 'execute',
+            $instance->uuid, $instance->system_user, $instance->release_path, $instance->instance_root,
+            'git-deploy', ...$arguments,
+        ], null, 1800)->andReturn('commit='.str_repeat('a', 40));
+
+        $payload = $this->payload($instance, 'git-deploy', $arguments);
+        $this->postJson(route('api.host-broker'), $payload, ['X-XPanel-Signature' => $this->signature($payload, $secret)])
+            ->assertOk()->assertJsonPath('output', 'commit='.str_repeat('a', 40));
+    }
+
+    public function test_predeploy_backup_accepts_only_registered_instance_databases(): void
+    {
+        [$instance, $secret] = $this->instanceWithSite();
+        $prefix = 'xp_'.substr(str_replace('-', '', $instance->uuid), 0, 6).'_';
+        $database = $prefix.'site';
+        (new PDO('sqlite:'.$instance->database_path))->prepare('INSERT INTO site_databases (name, username) VALUES (?, ?)')
+            ->execute([$database, $database]);
+        $arguments = ['example.test', '/home/'.$instance->system_user.'/public_html/example.test', '01234567-89ab-4def-8abc-0123456789ab'];
+
+        $allowed = $this->payload($instance, 'backup-create', $arguments);
+        $allowed['input'] = base64_encode("mariadb\t{$database}\t{$database}\n");
+        $this->postJson(route('api.host-broker'), $allowed, ['X-XPanel-Signature' => $this->signature($allowed, $secret)])
+            ->assertOk()->assertJsonPath('output', 'authorized-staged');
+
+        $foreign = $this->payload($instance, 'backup-create', $arguments);
+        $foreign['input'] = base64_encode("mariadb\txp_ffffff_other\txp_ffffff_other\n");
+        $this->postJson(route('api.host-broker'), $foreign, ['X-XPanel-Signature' => $this->signature($foreign, $secret)])
+            ->assertStatus(422);
+
+        $invalidRoot = $this->payload($instance, 'backup-create', ['example.test', '/home/another/public_html/example.test', $arguments[2]]);
+        $this->postJson(route('api.host-broker'), $invalidRoot, ['X-XPanel-Signature' => $this->signature($invalidRoot, $secret)])
+            ->assertStatus(422);
+    }
+
     public function test_ssh_access_sync_is_limited_to_a_site_owned_by_the_instance(): void
     {
         [$instance, $secret] = $this->instanceWithSite();

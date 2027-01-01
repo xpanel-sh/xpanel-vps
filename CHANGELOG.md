@@ -7,6 +7,7 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 - El broker permite exportar únicamente bases registradas de cada instancia Host y entregar sus archivos temporales para descarga.
 - Las nuevas releases de Host preparan Adminer; la reconciliación retira el proceso antiguo de DbGate de cada instancia actualizada.
 - Las instancias Host pueden solicitar la instalación opcional de Codex una sola vez por nodo VPS; el broker limita la acción y permite consultar su estado sin mezclar las sesiones de los hostings.
+- El broker admite el backup previo, el despliegue Git y la desconexión solo para sitios y subdominios registrados por la instancia; verifica las bases incluidas y amplía los límites HTTP y PHP para estas operaciones.
 
 Esta es una versión de pruebas, no una promesa de cuotas totales garantizadas. Agrupa los cambios de esta entrega; publicar los tres repositorios y probar en Linux real antes de etiquetarla.
 

@@ -14,7 +14,7 @@ class HostBroker
     public function execute(array $payload, string $signature): string
     {
         $payload = $this->validatedPayload($payload);
-        if ($payload['action'] === 'database-export') {
+        if (in_array($payload['action'], ['database-export', 'backup-create', 'git-deploy'], true)) {
             set_time_limit(0);
         }
         $instance = HostInstance::with('tenant')->where('uuid', $payload['instance_id'])->firstOrFail();
@@ -130,20 +130,23 @@ class HostBroker
 
                 return 'url=https://'.$domain;
             }
+            $input = $payload['input'] === null ? null : base64_decode($payload['input'], true);
+            if ($input === false || strlen((string) $input) > 131072) {
+                throw new RuntimeException('La entrada de la operación es inválida.');
+            }
+            if ($payload['action'] === 'backup-create') {
+                $this->validateBackupDatabases($instance, (string) $input);
+            }
             if (! config('xpanel.native_hosting.apply_system_changes')) {
                 $operation->update(['status' => 'staged', 'output' => 'authorized-staged']);
 
                 return 'authorized-staged';
             }
-            $input = $payload['input'] === null ? null : base64_decode($payload['input'], true);
-            if ($input === false || strlen((string) $input) > 131072) {
-                throw new RuntimeException('La entrada de la operación es inválida.');
-            }
             $output = $this->commands->run(array_merge([
                 'sudo', '-n', config('xpanel.host_instances.broker_helper'), 'execute',
                 $instance->uuid, $instance->system_user, $instance->release_path, $instance->instance_root,
                 $payload['action'],
-            ], $payload['arguments']), $input, 600);
+            ], $payload['arguments']), $input, in_array($payload['action'], ['backup-create', 'git-deploy'], true) ? 1800 : 600);
             $this->policy->complete($instance, $payload['action'], $payload['arguments']);
             $operation->update(['status' => 'completed', 'output' => mb_substr($output, 0, 65535)]);
 
@@ -151,6 +154,26 @@ class HostBroker
         } catch (Throwable $exception) {
             $operation->update(['status' => 'failed', 'error' => mb_substr($exception->getMessage(), 0, 65535)]);
             throw $exception;
+        }
+    }
+
+    private function validateBackupDatabases(HostInstance $instance, string $input): void
+    {
+        if ($input === '') {
+            return;
+        }
+        $prefix = 'xp_'.substr(str_replace('-', '', $instance->uuid), 0, 6).'_';
+        foreach (explode("\n", rtrim($input, "\n")) as $line) {
+            $parts = explode("\t", $line);
+            if (count($parts) !== 3 || ! in_array($parts[0], ['mariadb', 'postgresql', 'mongodb'], true)
+                || ! preg_match('/^'.preg_quote($prefix, '/').'[a-z0-9_]{1,54}$/', $parts[1])
+                || ! preg_match('/^'.preg_quote($prefix, '/').'[a-z0-9_]{1,22}$/', $parts[2])) {
+                throw new RuntimeException('El backup contiene una base ajena a la instancia.');
+            }
+            $database = app(HostInstanceDatabaseReader::class)->query($instance, 'database', $parts[1], $parts[2]);
+            if (! $database || ($database['engine'] ?? 'mariadb') !== $parts[0]) {
+                throw new RuntimeException('El backup contiene una base no registrada en la instancia.');
+            }
         }
     }
 

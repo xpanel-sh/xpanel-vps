@@ -32,6 +32,8 @@ class HostBrokerActionPolicy
             'database-export' => $this->databaseExport($instance, $arguments),
             'database-export-remove' => $this->databaseExportRemove($arguments),
             'database-remote-sync' => $this->noArguments($arguments, 'La sincronización de acceso remoto'),
+            'backup-create' => $this->backupCreate($instance, $arguments),
+            'git-deploy', 'git-remove' => $this->git($instance, $arguments, $action),
             'database-engine-status' => $this->databaseEngineStatus($arguments),
             'php-profile-remove' => $this->phpProfileRemove($instance, $arguments),
             'panel-domain-set' => $this->panelDomain($instance, $arguments),
@@ -95,6 +97,49 @@ class HostBrokerActionPolicy
         if ($arguments !== []) {
             throw new RuntimeException($label.' no acepta argumentos.');
         }
+    }
+
+    /** @param array<int, string> $arguments */
+    private function git(HostInstance $instance, array $arguments, string $action): void
+    {
+        if (count($arguments) !== ($action === 'git-deploy' ? 5 : 1)) {
+            throw new RuntimeException('Argumentos de Git inválidos.');
+        }
+        $domain = $arguments[0];
+        $site = $this->domain($domain) ? $this->row($instance, 'site', $domain) : null;
+        if (! $site || $site['document_root'] !== '/home/'.$instance->system_user.'/public_html/'.$domain) {
+            throw new RuntimeException('El sitio Git no pertenece a esta instancia.');
+        }
+        $this->assertDomainIsNotOwnedByAnotherInstance($instance, $domain);
+        if ($action === 'git-remove') {
+            return;
+        }
+
+        [, $root, $url, $branch, $user] = $arguments;
+        $prefix = 'xps'.substr(str_replace('-', '', $instance->uuid), 0, 6);
+        if ($root !== $site['document_root'] || $user !== $site['system_user']
+            || ! preg_match('/^'.preg_quote($prefix, '/').'[a-z0-9]{9,20}$/', $user)
+            || ! preg_match('#^https://(?:github\.com|gitlab\.com|bitbucket\.org)/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:\.git)?$#', $url)
+            || ! preg_match('#^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$#', $branch)
+            || str_contains($branch, '..') || str_ends_with($branch, '/') || str_contains($branch, '@{')) {
+            throw new RuntimeException('El despliegue Git no coincide con el sitio de la instancia.');
+        }
+    }
+
+    /** @param array<int, string> $arguments */
+    private function backupCreate(HostInstance $instance, array $arguments): void
+    {
+        if (count($arguments) !== 3) {
+            throw new RuntimeException('Argumentos de backup inválidos.');
+        }
+        [$domain, $root, $token] = $arguments;
+        $site = $this->domain($domain) ? $this->row($instance, 'site', $domain) : null;
+        if (! $site || $root !== '/home/'.$instance->system_user.'/public_html/'.$domain
+            || $site['document_root'] !== $root
+            || ! preg_match('/^[a-f0-9]{8}-[a-f0-9]{4}-[1-5][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/', $token)) {
+            throw new RuntimeException('El backup no pertenece a un sitio de la instancia.');
+        }
+        $this->assertDomainIsNotOwnedByAnotherInstance($instance, $domain);
     }
 
     /** @param array<int, string> $arguments */
