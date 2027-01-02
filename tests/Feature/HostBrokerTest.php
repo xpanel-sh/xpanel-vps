@@ -160,10 +160,20 @@ class HostBrokerTest extends TestCase
             'INSERT INTO sites (domain, web_server, type, php_version, document_root, system_user, public_path) VALUES (?, ?, ?, ?, ?, ?, ?)'
         )->execute(['blog.example.test', 'nginx', 'php', '8.3', $childRoot, $childUser, '']);
 
-        $arguments = ['blog.example.test', $childRoot, 'https://github.com/example/child.git', 'main', $childUser, 'private'];
+        $arguments = ['blog.example.test', $childRoot, 'https://github.com/example/child.git', 'main', $childUser, 'private', str_repeat('a', 40)];
         $allowed = $this->payload($instance, 'git-deploy', $arguments);
         $this->postJson(route('api.host-broker'), $allowed, ['X-XPanel-Signature' => $this->signature($allowed, $secret)])
             ->assertOk()->assertJsonPath('output', 'authorized-staged');
+
+        $preview = $this->payload($instance, 'git-preview', array_slice($arguments, 0, 6));
+        $this->postJson(route('api.host-broker'), $preview, ['X-XPanel-Signature' => $this->signature($preview, $secret)])
+            ->assertOk();
+        $file = $this->payload($instance, 'git-preview-file', [...$arguments, 'index.php']);
+        $this->postJson(route('api.host-broker'), $file, ['X-XPanel-Signature' => $this->signature($file, $secret)])
+            ->assertOk();
+        $invalidCommit = $this->payload($instance, 'git-preview-file', [...array_slice($arguments, 0, 6), 'invalid', 'index.php']);
+        $this->postJson(route('api.host-broker'), $invalidCommit, ['X-XPanel-Signature' => $this->signature($invalidCommit, $secret)])
+            ->assertStatus(422);
 
         $remove = $this->payload($instance, 'git-remove', ['blog.example.test']);
         $this->postJson(route('api.host-broker'), $remove, ['X-XPanel-Signature' => $this->signature($remove, $secret)])
@@ -174,9 +184,9 @@ class HostBrokerTest extends TestCase
             ->assertOk();
 
         foreach ([
-            ['other.example.test', $childRoot, $arguments[2], 'main', $childUser, 'private'],
-            ['blog.example.test', $childRoot, 'https://127.0.0.1/repo.git', 'main', $childUser, 'private'],
-            ['blog.example.test', '/home/another/public_html/blog.example.test', $arguments[2], 'main', $childUser, 'private'],
+            ['other.example.test', $childRoot, $arguments[2], 'main', $childUser, 'private', str_repeat('a', 40)],
+            ['blog.example.test', $childRoot, 'https://127.0.0.1/repo.git', 'main', $childUser, 'private', str_repeat('a', 40)],
+            ['blog.example.test', '/home/another/public_html/blog.example.test', $arguments[2], 'main', $childUser, 'private', str_repeat('a', 40)],
         ] as $invalidArguments) {
             $invalid = $this->payload($instance, 'git-deploy', $invalidArguments);
             $this->postJson(route('api.host-broker'), $invalid, ['X-XPanel-Signature' => $this->signature($invalid, $secret)])
@@ -189,7 +199,7 @@ class HostBrokerTest extends TestCase
         [$instance, $secret] = $this->instanceWithSite();
         $root = '/home/'.$instance->system_user.'/public_html/example.test';
         $user = 'xps'.substr(str_replace('-', '', $instance->uuid), 0, 6).'1'.substr(hash('sha256', 'example.test'), 0, 8);
-        $arguments = ['example.test', $root, 'https://github.com/example/site.git', 'main', $user, 'public'];
+        $arguments = ['example.test', $root, 'https://github.com/example/site.git', 'main', $user, 'public', str_repeat('a', 40)];
         config()->set('xpanel.native_hosting.apply_system_changes', true);
         config()->set('xpanel.host_instances.broker_helper', '/opt/xpanel-vps/scripts/xpanel-host-broker-helper.sh');
         $commands = $this->mock(ServerCommandRunner::class);

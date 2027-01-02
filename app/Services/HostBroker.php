@@ -14,7 +14,7 @@ class HostBroker
     public function execute(array $payload, string $signature): string
     {
         $payload = $this->validatedPayload($payload);
-        if (in_array($payload['action'], ['database-export', 'backup-create', 'backup-restore', 'git-deploy'], true)) {
+        if (in_array($payload['action'], ['database-export', 'backup-create', 'backup-restore', 'git-deploy', 'git-preview', 'git-preview-file'], true)) {
             set_time_limit(0);
         }
         $instance = HostInstance::with('tenant')->where('uuid', $payload['instance_id'])->firstOrFail();
@@ -131,7 +131,7 @@ class HostBroker
                 return 'url=https://'.$domain;
             }
             $input = $payload['input'] === null ? null : base64_decode($payload['input'], true);
-            if ($input === false || strlen((string) $input) > 131072) {
+            if ($input === false || strlen((string) $input) > ($payload['action'] === 'git-deploy' ? 6_000_000 : 131072)) {
                 throw new RuntimeException('La entrada de la operación es inválida.');
             }
             if (in_array($payload['action'], ['backup-create', 'backup-restore'], true)) {
@@ -146,9 +146,9 @@ class HostBroker
                 'sudo', '-n', config('xpanel.host_instances.broker_helper'), 'execute',
                 $instance->uuid, $instance->system_user, $instance->release_path, $instance->instance_root,
                 $payload['action'],
-            ], $payload['arguments']), $input, in_array($payload['action'], ['backup-create', 'backup-restore', 'git-deploy'], true) ? 1800 : 600);
+            ], $payload['arguments']), $input, in_array($payload['action'], ['backup-create', 'backup-restore', 'git-deploy', 'git-preview', 'git-preview-file'], true) ? 1800 : 600);
             $this->policy->complete($instance, $payload['action'], $payload['arguments']);
-            $operation->update(['status' => 'completed', 'output' => mb_substr($output, 0, 65535)]);
+            $operation->update(['status' => 'completed', 'output' => in_array($payload['action'], ['git-preview', 'git-preview-file'], true) ? 'review ready' : mb_substr($output, 0, 65535)]);
 
             return $output;
         } catch (Throwable $exception) {
@@ -186,7 +186,7 @@ class HostBroker
             || array_filter($payload['arguments'], fn ($argument) => ! is_string($argument)) !== []
             || array_filter($payload['arguments'], fn ($argument) => strlen($argument) > 4096) !== []
             || strlen($payload['action']) > 64
-            || (! is_null($payload['input']) && (! is_string($payload['input']) || strlen($payload['input']) > 175000))) {
+            || (! is_null($payload['input']) && (! is_string($payload['input']) || strlen($payload['input']) > ($payload['action'] === 'git-deploy' ? 8_000_000 : 175000)))) {
             throw new RuntimeException('Formato de solicitud del broker inválido.');
         }
 

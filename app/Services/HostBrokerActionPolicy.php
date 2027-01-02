@@ -34,7 +34,7 @@ class HostBrokerActionPolicy
             'database-remote-sync' => $this->noArguments($arguments, 'La sincronización de acceso remoto'),
             'backup-create' => $this->backupCreate($instance, $arguments),
             'backup-restore', 'backup-delete' => $this->backupExisting($instance, $arguments, $action),
-            'git-deploy', 'git-remove', 'git-key-public', 'git-key-generate' => $this->git($instance, $arguments, $action),
+            'git-deploy', 'git-preview', 'git-preview-file', 'git-remove', 'git-key-public', 'git-key-generate' => $this->git($instance, $arguments, $action),
             'database-engine-status' => $this->databaseEngineStatus($arguments),
             'php-profile-remove' => $this->phpProfileRemove($instance, $arguments),
             'panel-domain-set' => $this->panelDomain($instance, $arguments),
@@ -104,7 +104,9 @@ class HostBrokerActionPolicy
     private function git(HostInstance $instance, array $arguments, string $action): void
     {
         $expected = match ($action) {
-            'git-deploy' => 6,
+            'git-preview' => 6,
+            'git-deploy' => 7,
+            'git-preview-file' => 8,
             'git-key-public', 'git-key-generate' => 2,
             default => 1,
         };
@@ -138,6 +140,12 @@ class HostBrokerActionPolicy
             || ! preg_match('#^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$#', $branch)
             || str_contains($branch, '..') || str_ends_with($branch, '/') || str_contains($branch, '@{')) {
             throw new RuntimeException('El despliegue Git no coincide con el sitio de la instancia.');
+        }
+        if (in_array($action, ['git-deploy', 'git-preview-file'], true) && ! preg_match('/^[a-f0-9]{40}$/', $arguments[6])) {
+            throw new RuntimeException('Commit Git inválido.');
+        }
+        if ($action === 'git-preview-file' && (strlen($arguments[7]) > 4096 || str_contains($arguments[7], "\0"))) {
+            throw new RuntimeException('Ruta de revisión inválida.');
         }
     }
 

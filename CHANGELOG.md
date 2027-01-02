@@ -4,6 +4,7 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ## [0.2.0-beta.1] - En preparación
 
+- El broker admite la vista previa y la aplicación selectiva de archivos Git para cada sitio de una instancia Host, con el commit y la ruta validados antes de invocar el helper.
 - El broker permite exportar únicamente bases registradas de cada instancia Host y entregar sus archivos temporales para descarga.
 - Las nuevas releases de Host preparan Adminer; la reconciliación retira el proceso antiguo de DbGate de cada instancia actualizada.
 - Las instancias Host pueden solicitar la instalación opcional de Codex una sola vez por nodo VPS; el broker limita la acción y permite consultar su estado sin mezclar las sesiones de los hostings.

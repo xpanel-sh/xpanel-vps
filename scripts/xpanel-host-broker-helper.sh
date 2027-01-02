@@ -48,7 +48,7 @@ shift 5
 id "$PANEL_USER" >/dev/null 2>&1 || fail "panel user unavailable"
 
 case "$ACTION" in
-  apply|remove|site-restart|site-diagnose|resource-snapshot|access-log-read|traffic-rate-set|ssl-issue|ssl-wildcard-issue|ssl-delete|ssl-inspect|database-create|database-password|database-remove|database-export|database-export-remove|database-remote-create|database-remote-remove|database-remote-sync|database-engine-status|backup-create|backup-restore|backup-delete|git-deploy|git-remove|git-key-public|git-key-generate|php-profile-remove|access-sync|access-remove|access-stage-prepare|ownership-fix|ownership-sync-path|ownership-sync-tree|file-permissions-set|mail-sync|mail-outbound-sync|mail-ssl-issue|codex-auth-start|codex-auth-status|codex-auth-logout|codex-install-start|codex-install-status|codex-job-start|codex-job-status) ;;
+  apply|remove|site-restart|site-diagnose|resource-snapshot|access-log-read|traffic-rate-set|ssl-issue|ssl-wildcard-issue|ssl-delete|ssl-inspect|database-create|database-password|database-remove|database-export|database-export-remove|database-remote-create|database-remote-remove|database-remote-sync|database-engine-status|backup-create|backup-restore|backup-delete|git-deploy|git-preview|git-preview-file|git-remove|git-key-public|git-key-generate|php-profile-remove|access-sync|access-remove|access-stage-prepare|ownership-fix|ownership-sync-path|ownership-sync-tree|file-permissions-set|mail-sync|mail-outbound-sync|mail-ssl-issue|codex-auth-start|codex-auth-status|codex-auth-logout|codex-install-start|codex-install-status|codex-job-start|codex-job-status) ;;
   *) fail "action is not brokered" ;;
 esac
 
@@ -182,19 +182,23 @@ elif [[ "$ACTION" == "backup-create" || "$ACTION" == "backup-restore" || "$ACTIO
   if [[ "$ACTION" == "backup-restore" ]]; then
     [[ "$4" =~ ^xps${INSTANCE_HEX:0:6}[a-z0-9]{9,20}$ ]] || fail "restore user escaped the instance"
   fi
-elif [[ "$ACTION" == "git-deploy" || "$ACTION" == "git-remove" || "$ACTION" == "git-key-public" || "$ACTION" == "git-key-generate" ]]; then
-  if [[ "$ACTION" == "git-deploy" ]]; then [[ $# -eq 6 ]] || fail "invalid Git argument count"
+elif [[ "$ACTION" == "git-deploy" || "$ACTION" == "git-preview" || "$ACTION" == "git-preview-file" || "$ACTION" == "git-remove" || "$ACTION" == "git-key-public" || "$ACTION" == "git-key-generate" ]]; then
+  if [[ "$ACTION" == "git-deploy" ]]; then [[ $# -eq 7 ]] || fail "invalid Git argument count"
+  elif [[ "$ACTION" == "git-preview" ]]; then [[ $# -eq 6 ]] || fail "invalid Git argument count"
+  elif [[ "$ACTION" == "git-preview-file" ]]; then [[ $# -eq 8 ]] || fail "invalid Git argument count"
   elif [[ "$ACTION" == "git-remove" ]]; then [[ $# -eq 1 ]] || fail "invalid Git argument count"
   else [[ $# -eq 2 ]] || fail "invalid Git argument count"; fi
   DOMAIN="$1"
   [[ "$DOMAIN" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$ ]] || fail "invalid Git domain"
-  if [[ "$ACTION" == "git-deploy" ]]; then
+  if [[ "$ACTION" == "git-deploy" || "$ACTION" == "git-preview" || "$ACTION" == "git-preview-file" ]]; then
     DOCUMENT_ROOT="$2"; REPOSITORY_URL="$3"; BRANCH="$4"; SITE_USER="$5"; ACCESS_MODE="$6"
     [[ "$DOCUMENT_ROOT" == "/home/$PANEL_USER/public_html/$DOMAIN" && -d "$DOCUMENT_ROOT" && ! -L "$DOCUMENT_ROOT" ]] || fail "Git root escaped the account"
     [[ "$SITE_USER" =~ ^xps${INSTANCE_HEX:0:6}[a-z0-9]{9,20}$ ]] || fail "Git user escaped the instance"
     [[ "$REPOSITORY_URL" =~ ^https://(github\.com|gitlab\.com|bitbucket\.org)/[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+){1,5}(\.git)?$ ]] || fail "invalid Git repository"
     [[ "$BRANCH" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$ && "$BRANCH" != *..* && "$BRANCH" != */ && "$BRANCH" != *'@{'* ]] || fail "invalid Git branch"
     [[ "$ACCESS_MODE" == public || "$ACCESS_MODE" == private ]] || fail "invalid Git access mode"
+    if [[ "$ACTION" == "git-deploy" || "$ACTION" == "git-preview-file" ]]; then [[ "$7" =~ ^[a-f0-9]{40}$ ]] || fail "invalid Git commit"; fi
+    if [[ "$ACTION" == "git-preview-file" ]]; then [[ -n "$8" && ${#8} -le 4096 ]] || fail "invalid Git review path"; fi
   elif [[ "$ACTION" == "git-key-public" || "$ACTION" == "git-key-generate" ]]; then
     SITE_USER="$2"
     [[ "$SITE_USER" =~ ^xps${INSTANCE_HEX:0:6}[a-z0-9]{9,20}$ ]] || fail "Git key user escaped the instance"
