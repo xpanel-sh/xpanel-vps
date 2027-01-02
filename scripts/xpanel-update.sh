@@ -52,6 +52,39 @@ if ! bash "$ROOT/scripts/xpanel-project-quota.sh" status >/dev/null 2>&1; then
   fi
 fi
 
+# Package upgrades can stop MariaDB or reload an older Host firewall that
+# rejects TCP connections from loopback. Repair that exact legacy rule in the
+# active table and its persisted file before checking the panel connection.
+mysql_rules=/etc/xpanel-host/mysql-firewall.nft
+if [[ -f "$mysql_rules" && ! -L "$mysql_rules" ]] \
+  && ! grep -Eq 'iifname[[:space:]]+"?lo"?[[:space:]]+accept' "$mysql_rules"; then
+  candidate="$(mktemp "${mysql_rules}.XXXXXX")"
+  if ! awk '/^[[:space:]]*ct state established,related accept/ && !inserted { print "    iifname \"lo\" accept"; inserted=1 } { print } END { if (!inserted) exit 1 }' "$mysql_rules" > "$candidate" \
+    || ! sed 's/^table inet xpanel_host_mysql {/table inet xpanel_host_mysql_check {/' "$candidate" | nft -c -f -; then
+    rm -f -- "$candidate"
+    echo "No se pudo validar la regla de acceso local a MariaDB; no se cambió el firewall." >&2
+    exit 1
+  fi
+  cp -p -n -- "$mysql_rules" "${mysql_rules}.pre-loopback" || true
+  chmod 0600 "$candidate"
+  mv -f -- "$candidate" "$mysql_rules"
+fi
+if nft list chain inet xpanel_host_mysql input >/dev/null 2>&1 \
+  && ! nft list chain inet xpanel_host_mysql input | grep -Eq 'iifname[[:space:]]+"?lo"?[[:space:]]+accept'; then
+  nft insert rule inet xpanel_host_mysql input iifname lo accept
+fi
+# Check the panel's own credentials before entering maintenance mode so a
+# failed migration cannot strand it.
+if ! systemctl is-active --quiet mariadb; then
+  systemctl start mariadb || { echo "MariaDB no pudo iniciar. Revisa: journalctl -u mariadb -n 80 --no-pager" >&2; exit 1; }
+fi
+if ! database_check="$(sudo -u www-data php "$ROOT/artisan" migrate:status --no-ansi 2>&1)"; then
+  echo "Actualización detenida antes del modo mantenimiento: el panel VPS no puede conectar a su base de datos." >&2
+  echo "Comprueba MariaDB y el acceso local: systemctl status mariadb; nft list chain inet xpanel_host_mysql input" >&2
+  printf '%s\n' "$database_check" | tail -n 12 >&2
+  exit 1
+fi
+
 backup_root="$ROOT/storage/app/backups/updates/$(date -u +%Y%m%dT%H%M%SZ)"
 install -d -o www-data -g www-data -m 0700 "$backup_root"
 install -o www-data -g www-data -m 0600 "$ROOT/.env" "$backup_root/.env"
